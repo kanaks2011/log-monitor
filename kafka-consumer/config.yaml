@@ -1,0 +1,43 @@
+receivers:
+  kafka/traces:
+    brokers: ["172.17.0.1:9092"]
+    topic: OTel-Traces-topic
+    encoding: otlp_proto
+    group_id: signoz-traces-consumer
+
+  kafka/metrics:
+    brokers: ["172.17.0.1:9092"]
+    topic: OTel-Metrics-topic
+    encoding: otlp_proto
+    group_id: signoz-metrics-consumer
+
+  kafka/logs:
+    brokers: ["172.17.0.1:9092"]
+    topic: OTel-Logs-topic
+    encoding: otlp_proto
+    group_id: signoz-logs-consumer
+
+processors:
+  batch:
+    timeout: 5s
+
+exporters:
+  otlp/signoz:
+    endpoint: "signoz-otel-collector:4317"
+    tls:
+      insecure: true
+
+service:
+  pipelines:
+    traces:
+      receivers: [kafka/traces]
+      processors: [batch]
+      exporters: [otlp/signoz]
+    metrics:
+      receivers: [kafka/metrics]
+      processors: [batch]
+      exporters: [otlp/signoz]
+    logs:
+      receivers: [kafka/logs]
+      processors: [batch]
+      exporters: [otlp/signoz]

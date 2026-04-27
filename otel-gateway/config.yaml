@@ -1,0 +1,83 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  # Trace sampling - keep 100% errors, 20% normal traces
+  tail_sampling:
+    decision_wait: 10s
+    num_traces: 100
+    expected_new_traces_per_sec: 10
+    policies:
+      - name: errors-policy
+        type: status_code
+        status_code: {status_codes: [ERROR]}
+      - name: probabilistic-policy
+        type: probabilistic
+        probabilistic: {sampling_percentage: 20}
+
+  # Log filtering - drop DEBUG/TRACE, keep INFO and above
+  filter/logs:
+    logs:
+      exclude:
+        match_type: strict
+        severity_texts: ["DEBUG", "TRACE"]
+
+  # Add labels to segregate metric types
+  attributes/app_metrics:
+    actions:
+      - key: metric_type
+        value: app_metric
+        action: upsert
+
+  batch:
+    timeout: 5s
+    send_batch_size: 1000
+
+  memory_limiter:
+    limit_mib: 512
+    check_interval: 5s
+
+exporters:
+  # Export to 3 separate Kafka topics
+  kafka/traces:
+    brokers: ["172.17.0.1:9092"]
+    topic: OTel-Traces-topic
+    encoding: otlp_proto
+
+  kafka/metrics:
+    brokers: ["172.17.0.1:9092"]
+    topic: OTel-Metrics-topic
+    encoding: otlp_proto
+
+  kafka/logs:
+    brokers: ["172.17.0.1:9092"]
+    topic: OTel-Logs-topic
+    encoding: otlp_proto
+
+  # Also send directly to SigNoz as backup
+  otlp/signoz:
+    endpoint: "172.17.0.1:4317"
+    tls:
+      insecure: true
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, tail_sampling, batch]
+      exporters: [kafka/traces, otlp/signoz]
+
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, attributes/app_metrics, batch]
+      exporters: [kafka/metrics, otlp/signoz]
+
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, filter/logs, batch]
+      exporters: [kafka/logs, otlp/signoz]
